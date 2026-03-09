@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Neon Dash Final</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; background: #000; color: #fff; font-family: 'Segoe UI', Arial, sans-serif; overflow: hidden; touch-action: none; }
+        canvas { display: block; width: 100vw; height: 100vh; }
+
+        /* UI Слой - ТЕПЕРЬ ВСЕ КЛИКАЕТСЯ */
+        #ui-layer { 
+            position: absolute; 
+            inset: 0; 
+            display: flex; 
+            align-items: center; 
+            justify-content: center; 
+            z-index: 100;
+        }
+
+        .panel { 
+            background: rgba(15, 15, 15, 0.95); 
+            padding: 30px; 
+            border: 2px solid #00ffff; 
+            border-radius: 20px; 
+            width: 340px; 
+            text-align: center; 
+            box-shadow: 0 0 30px rgba(0, 255, 255, 0.3);
+            pointer-events: all; /* Важно: разрешаем клики внутри панели */
+        }
+        
+        .row { display: flex; justify-content: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+        
+        button { 
+            background: #222; border: 1px solid #444; color: #fff; padding: 10px 14px; 
+            cursor: pointer; font-size: 13px; border-radius: 6px; transition: 0.2s;
+        }
+        
+        /* Цвета для активных кнопок в разных категориях */
+        button.active-name { background: #008888; border-color: #fff; box-shadow: 0 0 10px #00ffff; }
+        button.active-diff { background: #886600; border-color: #fff; box-shadow: 0 0 10px #ffff00; }
+        button.active-skin { background: #00ffff; color: #000; border-color: #fff; box-shadow: 0 0 15px #fff; }
+
+        .play-btn { 
+            width: 100%; padding: 18px; background: #00ffff; color: #000; 
+            border: none; font-weight: bold; margin-top: 15px; font-size: 22px; 
+            cursor: pointer; border-radius: 10px;
+        }
+        .play-btn:active { transform: scale(0.95); }
+
+        .premium { background: none; border: 1px dashed #ff0055; color: #ff0055; width: 100%; margin: 5px 0; }
+        
+        .hidden { display: none !important; }
+        label { display: block; font-size: 11px; color: #888; text-transform: uppercase; margin: 10px 0 5px; font-weight: bold; }
+        
+        #hud-score {
+            position: absolute; top: 20px; right: 20px; font-size: 30px; 
+            font-weight: bold; color: #00ffff; text-shadow: 0 0 10px #00ffff;
+            pointer-events: none; display: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="hud-score">0</div>
+
+    <div id="ui-layer">
+        <div id="menu-main" class="panel">
+            <h1 style="color:#00ffff; margin: 0 0 20px; font-size: 32px; text-shadow: 0 0 10px #00ffff;">NEON DASH</h1>
+            
+            <label>Выберите имя</label>
+            <div class="row">
+                <button id="btn-n1" onclick="pickName('Тимурка', this)" class="active-name">Тимурка</button>
+                <button id="btn-n2" onclick="pickName('Чеченец', this)">Чеченец</button>
+                <button id="btn-n3" onclick="pickName('Дагестанец', this)">Дагестанец</button>
+            </div>
+            <button class="premium" onclick="showPay()">СВОЁ ИМЯ (99 ГРН)</button>
+
+            <label>Сложность</label>
+            <div class="row">
+                <button id="btn-d1" onclick="pickDiff(1, this)" class="active-diff">НУБ</button>
+                <button id="btn-d2" onclick="pickDiff(1.8, this)">ПРО</button>
+                <button id="btn-d3" onclick="pickDiff(2.6, this)">ЧИТ</button>
+            </div>
+
+            <label>Скин кубика</label>
+            <div class="row">
+                <button onclick="pickSkin('#00ffff', this)" class="active-skin" style="color:#00ffff; font-size:20px;">■</button>
+                <button onclick="pickSkin('#ff00ff', this)" style="color:#ff00ff; font-size:20px;">◈</button>
+                <button onclick="pickSkin('#ffff00', this)" style="color:#ffff00; font-size:20px;">▣</button>
+                <button onclick="pickSkin('#00ff00', this)" style="color:#00ff00; font-size:20px;">▲</button>
+            </div>
+
+            <button class="play-btn" onclick="startGame()">ИГРАТЬ</button>
+        </div>
+
+        <div id="menu-death" class="panel hidden">
+            <h2 style="color:#ff0055; font-size: 40px; margin: 0;">КРАШ!</h2>
+            <p id="final-score" style="font-size: 24px; margin: 20px 0;">Счет: 0</p>
+            <button class="play-btn" onclick="startGame()">РЕСТАРТ</button>
+            <button onclick="location.reload()" style="background:none; border:none; color:#555; margin-top:15px; cursor:pointer;">В МЕНЮ</button>
+        </div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// Состояние
+let cfg = { name: "Тимурка", skin: "#00ffff", diff: 1, playing: false };
+let player = { x: 100, y: 0, size: 40, dy: 0, rot: 0, onGround: false };
+let game = { speed: 7, score: 0, obstacles: [], frame: 0 };
+
+// Функции меню
+function pickName(n, b) { 
+    cfg.name = n; 
+    document.querySelectorAll('.active-name').forEach(x => x.classList.remove('active-name'));
+    b.classList.add('active-name');
+}
+function pickDiff(d, b) { 
+    cfg.diff = d; 
+    document.querySelectorAll('.active-diff').forEach(x => x.classList.remove('active-diff'));
+    b.classList.add('active-diff');
+}
+function pickSkin(s, b) { 
+    cfg.skin = s; 
+    document.querySelectorAll('.active-skin').forEach(x => x.classList.remove('active-skin'));
+    b.classList.add('active-skin');
+}
+
+function showPay() { 
+    let n = prompt("Введите имя:"); 
+    if(n) {
+        cfg.name = n;
+        alert("Имя " + n + " успешно куплено!");
+    }
+}
+
+function resize() { 
+    canvas.width = window.innerWidth; 
+    canvas.height = window.innerHeight; 
+}
+window.addEventListener('resize', resize);
+resize();
+
+function startGame() {
+    game.score = 0;
+    game.obstacles = [];
+    game.speed = 7 * cfg.diff;
+    game.frame = 0;
+    player.y = canvas.height - 150 - player.size;
+    player.dy = 0;
+    player.rot = 0;
+    
+    cfg.playing = true;
+    document.getElementById('ui-layer').classList.add('hidden');
+    document.getElementById('hud-score').style.display = 'block';
+}
+
+function die() {
+    cfg.playing = false;
+    document.getElementById('ui-layer').classList.remove('hidden');
+    document.getElementById('menu-main').classList.add('hidden');
+    document.getElementById('menu-death').classList.remove('hidden');
+    document.getElementById('final-score').innerText = "Счет: " + Math.floor(game.score);
+    document.getElementById('hud-score').style.display = 'none';
+}
+
+// Прыжок
+function doJump() {
+    if(cfg.playing && player.onGround) {
+        player.dy = -14;
+        player.onGround = false;
+    }
+}
+
+// Слушатели событий (только для игры)
+window.addEventListener('keydown', (e) => { if(e.code === 'Space') doJump(); });
+canvas.addEventListener('mousedown', doJump);
+canvas.addEventListener('touchstart', (e) => { e.preventDefault(); doJump(); }, {passive: false});
+
+function draw() {
+    // Очистка фона
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Сетка фона (движется)
+    ctx.strokeStyle = '#151515';
+    ctx.lineWidth = 1;
+    let gridOffset = (game.frame * game.speed * 0.5) % 60;
+    for(let x = 0; x < canvas.width + 60; x += 60) {
+        ctx.beginPath(); ctx.moveTo(x - gridOffset, 0); ctx.lineTo(x - gridOffset, canvas.height); ctx.stroke();
+    }
+
+    // Линия земли
+    ctx.strokeStyle = cfg.skin;
+    ctx.lineWidth = 4;
+    ctx.shadowBlur = 15; ctx.shadowColor = cfg.skin;
+    ctx.beginPath(); 
+    ctx.moveTo(0, canvas.height - 150); 
+    ctx.lineTo(canvas.width, canvas.height - 150); 
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    if(cfg.playing) {
+        // Физика
+        player.dy += 0.7;
+        player.y += player.dy;
+        
+        let groundLevel = canvas.height - 150 - player.size;
+        if(player.y >= groundLevel) {
+            player.y = groundLevel;
+            player.dy = 0;
+            player.onGround = true;
+            player.rot = Math.round(player.rot / 90) * 90;
+        } else {
+            player.onGround = false;
+            player.rot += 5 * cfg.diff;
+        }
+
+        // Спавн препятствий
+        if(game.frame % Math.floor(100 / cfg.diff) === 0) {
+            game.obstacles.push({ x: canvas.width + 100, y: canvas.height - 190, w: 40, h: 40 });
+        }
+
+        // Отрисовка препятствий
+        game.obstacles.forEach((o, i) => {
+            o.x -= game.speed;
+            
+            ctx.fillStyle = '#ff0044';
+            ctx.shadowBlur = 15; ctx.shadowColor = 'red';
+            ctx.beginPath();
+            ctx.moveTo(o.x, o.y + 40);
+            ctx.lineTo(o.x + 20, o.y);
+            ctx.lineTo(o.x + 40, o.y + 40);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+
+            // Коллизия
+            if(player.x + 5 < o.x + 35 && player.x + 35 > o.x + 5 && player.y + 5 < o.y + 35 && player.y + 35 > o.y + 5) {
+                die();
+            }
+            if(o.x < -100) game.obstacles.splice(i, 1);
+        });
+
+        game.score += 0.1 * cfg.diff;
+        game.frame++;
+        document.getElementById('hud-score').innerText = Math.floor(game.score);
+    }
+
+    // Рендер Игрока и Имени
+    ctx.save();
+    ctx.translate(player.x + 20, player.y + 20);
+    
+    // Имя (не вращается)
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 16px Arial";
+    ctx.textAlign = "center";
+    ctx.shadowBlur = 5; ctx.shadowColor = "#000";
+    ctx.fillText(cfg.name, 0, -35);
+
+    // Кубик (вращается)
+    ctx.rotate(player.rot * Math.PI / 180);
+    ctx.shadowBlur = 20; ctx.shadowColor = cfg.skin;
+    ctx.fillStyle = cfg.skin;
+    ctx.fillRect(-20, -20, 40, 40);
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
+    ctx.strokeRect(-20, -20, 40, 40);
+    ctx.restore();
+
+    requestAnimationFrame(draw);
+}
+
+draw();
+</script>
+</body>
+</html>
